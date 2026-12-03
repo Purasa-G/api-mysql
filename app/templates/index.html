@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#142039">
+    <title>AI 中转站 · 管理台</title>
+    <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}">
+    <script defer src="{{ url_for('static', path='app.js') }}"></script>
+    <script defer src="{{ url_for('static', path='admin.js') }}"></script>
+    <script defer src="{{ url_for('static', path='bootstrap.js') }}"></script>
+</head>
+<body>
+    <div id="boot" class="boot">正在连接管理台…</div>
+    <section id="auth-view" class="auth-view" hidden>
+        <div class="auth-brand">
+            <div class="brand-mark" aria-hidden="true">AI</div>
+            <div>
+                <h1>AI 中转站</h1>
+                <p>用户信息管理系统</p>
+            </div>
+        </div>
+        <div class="auth-card">
+            <div class="tab-strip" role="group" aria-label="登录或注册">
+                <button type="button" class="tab active" data-auth="login">登录</button>
+                <button type="button" class="tab" data-auth="register">注册</button>
+            </div>
+            <form id="auth-form" class="form-stack">
+                <label>账号<input name="username" autocomplete="username" required maxlength="48"></label>
+                <label class="registration" hidden>邮箱<input name="email" type="email" autocomplete="email" maxlength="254"></label>
+                <label class="registration" hidden>昵称<input name="nickname" autocomplete="nickname" maxlength="80"></label>
+                <label>密码<input name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128"></label>
+                <div id="auth-error" class="notice error" role="alert" hidden></div>
+                <button type="submit" class="primary" id="auth-submit">进入管理台</button>
+            </form>
+        </div>
+    </section>
+    <div id="workspace" class="workspace" hidden>
+        <aside class="sidebar">
+            <div class="side-brand">
+                <span class="brand-mark" aria-hidden="true">AI</span>
+                <div><strong>AI 中转站</strong><small>用户管理台</small></div>
+            </div>
+            <nav id="navigation" aria-label="管理台导航"></nav>
+            <div class="sidebar-bottom">
+                <a class="docs-link" href="/docs" target="_blank" rel="noopener">接口文档 ↗</a>
+                <span class="mode"><i></i> 模拟上游</span>
+            </div>
+        </aside>
+        <main class="main">
+            <header class="topbar">
+                <span id="location">工作台</span>
+                <div class="identity"><span id="avatar" class="avatar"></span><div><strong id="nickname"></strong><small id="role"></small></div><button class="quiet" id="switch-account" type="button">切换账号</button></div>
+            </header>
+            <div id="screen" class="page" aria-live="polite"></div>
+        </main>
+    </div>
+    <div id="toast" class="toast" role="status" hidden></div>
+    <dialog id="dialog" class="dialog">
+        <div class="dialog-head"><h2 id="dialog-title"></h2><button id="close-dialog" class="quiet" type="button" aria-label="关闭">×</button></div>
+        <div id="dialog-content"></div>
+    </dialog>
+</body>
+</html>

@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+sqlalchemy
+alembic
+pymysql[rsa]
+python-dotenv
+argon2-cffi
+jinja2
+itsdangerous

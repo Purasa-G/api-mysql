@@ -1,0 +1,38 @@
+CREATE TABLE roles (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    code VARCHAR(32) NOT NULL UNIQUE,
+    name VARCHAR(80) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE user_groups (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    code VARCHAR(32) NOT NULL UNIQUE,
+    name VARCHAR(80) NOT NULL,
+    max_balance DECIMAL(20,4) NOT NULL CHECK (max_balance >= 0),
+    active BOOLEAN NOT NULL DEFAULT TRUE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE users (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    username VARCHAR(48) NOT NULL UNIQUE,
+    email VARCHAR(254) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    nickname VARCHAR(80) NOT NULL,
+    phone VARCHAR(32) NULL,
+    role_id BIGINT UNSIGNED NOT NULL,
+    group_id BIGINT UNSIGNED NOT NULL,
+    status ENUM('active', 'restricted', 'banned') NOT NULL DEFAULT 'active',
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    last_login_at DATETIME(6) NULL,
+    FOREIGN KEY (role_id) REFERENCES roles(id),
+    FOREIGN KEY (group_id) REFERENCES user_groups(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE wallets (
+    user_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+    credited DECIMAL(20,4) NOT NULL DEFAULT 0 CHECK (credited >= 0),
+    spent DECIMAL(20,4) NOT NULL DEFAULT 0 CHECK (spent >= 0),
+    reserved DECIMAL(20,4) NOT NULL DEFAULT 0 CHECK (reserved >= 0),
+    FOREIGN KEY (user_id) REFERENCES users(id),
+    CHECK (credited >= spent + reserved)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
