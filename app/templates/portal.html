@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f8f9f4">
+    <title>{{ {"home": "首页", "models": "模型广场", "guide": "接入文档"}[section] }} · Relay API</title>
+    <link rel="stylesheet" href="{{ url_for('static', path='portal.css') }}">
+    <script defer src="{{ url_for('static', path='portal.js') }}"></script>
+</head>
+<body data-section="{{ section }}">
+    <a class="skip" href="#main">跳到内容</a>
+    <header class="site-header">
+        <div class="shell header-row">
+            <a class="brand" href="/"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span> Relay API</a>
+            <nav aria-label="主导航">
+                <a href="/" {% if section == "home" %}aria-current="page"{% endif %}>首页</a>
+                <a href="/model-plaza" {% if section == "models" %}aria-current="page"{% endif %}>模型广场</a>
+                <a href="/guide" {% if section == "guide" %}aria-current="page"{% endif %}>接入文档</a>
+            </nav>
+            <a class="button button-outline" href="/console">控制台 <span aria-hidden="true">↗</span></a>
+        </div>
+    </header>
+    <main id="main" class="shell">
+        {% if section == "home" %}
+        <section class="hero">
+            <div class="hero-copy">
+                <span class="eyebrow"><i></i> OpenAI 兼容网关</span>
+                <h1>一个 API，<br>接入多个模型</h1>
+                <p>用一把 API Key 调用分组内的模型。统一管理渠道、额度和调用记录。</p>
+                <div class="actions">
+                    <a class="button button-primary" href="/console#keys">获取 API Key <span aria-hidden="true">↗</span></a>
+                    <a class="button button-outline" href="/model-plaza">浏览模型</a>
+                </div>
+            </div>
+            <div class="console-card">
+                <div class="console-head">
+                    <div class="console-lights" aria-hidden="true"><i></i><i></i><i></i></div>
+                    <span>API 请求示例</span>
+                </div>
+                <div class="console-body">
+                    <div class="api-address">
+                        <div><span>Base URL</span><code data-base-url>{{ request.base_url }}v1</code></div>
+                        <button class="copy" type="button" data-copy data-base-copy>复制</button>
+                    </div>
+                    <div class="command">
+                        <div><span class="verb">POST</span> <code>/v1/chat/completions</code></div>
+                        <pre><code>{
+  <span class="token">"model"</span>: <span class="literal">"relay-chat"</span>,
+  <span class="token">"messages"</span>: [
+    { <span class="token">"role"</span>: <span class="literal">"user"</span>,
+      <span class="token">"content"</span>: <span class="literal">"你好"</span> }
+  ]
+}</code></pre>
+                    </div>
+                </div>
+                <a class="console-link" href="/guide">查看 SDK 示例 <span aria-hidden="true">→</span></a>
+            </div>
+        </section>
+        <section class="flow" aria-label="调用流程">
+            <a href="/console#keys"><span class="flow-icon" aria-hidden="true">⌘</span><span><strong>创建密钥</strong><small>设置模型权限、额度和有效期</small></span><b aria-hidden="true">↗</b></a>
+            <a href="/model-plaza"><span class="flow-icon" aria-hidden="true">▤</span><span><strong>选择模型</strong><small>查看分组价格和可用协议</small></span><b aria-hidden="true">↗</b></a>
+            <a href="/console#usage"><span class="flow-icon" aria-hidden="true">↗</span><span><strong>核对用量</strong><small>按请求查看 token 和扣费</small></span><b aria-hidden="true">↗</b></a>
+        </section>
+        {% elif section == "models" %}
+        <section class="section-head">
+            <h1>模型广场</h1>
+            <p>查看已开放的模型和分组价格。结算按实际 token 用量计算。</p>
+        </section>
+        {% if models %}
+        <div class="filters">
+            <label>搜索模型<input id="model-search" type="search" placeholder="输入模型名称或 ID"></label>
+            <label>计价分组<select id="group-filter"><option value="">全部分组</option></select></label>
+        </div>
+        <div class="catalog">
+            {% for model in models %}
+            <article class="model-card" data-model="{{ model.name }} {{ model.code }}">
+                <div class="model-top">
+                    <div><h2>{{ model.name }}</h2><code>{{ model.code }}</code></div>
+                    <button class="copy" type="button" data-copy="{{ model.code }}" aria-label="复制 {{ model.code }} 模型 ID">复制</button>
+                </div>
+                <div class="tags">
+                    {% for protocol, mode in model.routes.items() %}
+                    <span>{{ "Chat Completions" if protocol == "chat" else "Responses" }}{% if mode == "mock" %} · 演示{% endif %}</span>
+                    {% endfor %}
+                    <span>{{ "{:,}".format(model.context_length) }} token 上下文</span>
+                </div>
+                <table>
+                    <caption>额度 / 百万 token</caption>
+                    <thead><tr><th scope="col">分组</th><th scope="col">输入</th><th scope="col">输出</th></tr></thead>
+                    <tbody>
+                        {% for price in model.prices %}
+                        <tr data-group="{{ price.group_code }}" data-group-name="{{ price.group_name }}">
+                            <th scope="row">{{ price.group_name }}</th><td>{{ price.input }}</td><td>{{ price.output }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </article>
+            {% endfor %}
+        </div>
+        <p class="empty" id="model-empty" hidden>没有符合条件的模型。</p>
+        {% else %}
+        <p class="empty">目前没有已开放的模型。</p>
+        {% endif %}
+        {% else %}
+        <section class="section-head">
+            <h1>接入文档</h1>
+            <p>创建密钥，复制模型 ID，然后把兼容客户端的 Base URL 指向本服务。</p>
+        </section>
+        <div class="guide-grid">
+            <aside><nav aria-label="文档目录">
+                <a href="#keys">API Key</a><a href="#sdk">Python SDK</a><a href="#endpoints">端点</a><a href="#usage">用量与重试</a>
+            </nav></aside>
+            <div class="guide-content">
+                <section id="keys" class="guide-panel">
+                    <h2>创建 API Key</h2>
+                    <p>在控制台选择可用模型、Key 的额度上限和有效期。将密钥保存在本地环境变量 <code>RELAY_API_KEY</code>。</p>
+                    <div class="actions"><a class="button button-primary" href="/console#keys">打开 API Key</a><a class="button button-outline" href="/model-plaza">查找模型 ID</a></div>
+                </section>
+                <section id="sdk" class="guide-panel">
+                    <h2>Python SDK</h2>
+                    <div class="api-address">
+                        <div><span>Base URL</span><code data-base-url>{{ request.base_url }}v1</code></div>
+                        <button class="copy" type="button" data-copy data-base-copy>复制</button>
+                    </div>
+                    <pre><code id="sdk-example">import os
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="<span data-base-url>{{ request.base_url }}v1</span>",
+    api_key=os.environ["RELAY_API_KEY"],
+)
+reply = client.chat.completions.create(
+    model="relay-chat",
+    messages=[{"role": "user", "content": "你好"}],
+    max_tokens=80,
+)
+print(reply.choices[0].message.content)</code></pre>
+                    <button class="copy" type="button" data-copy-target="sdk-example">复制示例</button>
+                </section>
+                <section id="endpoints" class="guide-panel">
+                    <h2>端点</h2>
+                    <ul class="endpoint-list">
+                        <li><code>GET /v1/models</code><span>列出 Key 当前可用的模型</span></li>
+                        <li><code>POST /v1/chat/completions</code><span>文字对话，支持流式输出</span></li>
+                        <li><code>POST /v1/responses</code><span>文字生成，使用支持 Responses 的渠道</span></li>
+                    </ul>
+                    <p>生成接口支持 <code>stream: true</code>。Chat Completions 可用 <code>stream_options.include_usage</code> 接收末尾的用量。</p>
+                    <p><a href="/docs">查看 OpenAPI 接口定义 ↗</a></p>
+                </section>
+                <section id="usage" class="guide-panel">
+                    <h2>用量与重试</h2>
+                    <p>调用前预占额度，完成后按上游用量结算。若结果不明确或缺少用量，记录进入待核对状态。</p>
+                    <p>可为请求设置 <code>X-Request-ID</code>。重试时复用同一编号和请求体，真实上游不会重复提交。用响应头中的 <code>X-Request-ID</code> 在控制台定位记录。</p>
+                </section>
+            </div>
+        </div>
+        {% endif %}
+    </main>
+    <footer class="site-footer">
+        <div class="shell footer-row"><span>Relay API</span><a href="/health">服务健康检查 ↗</a></div>
+    </footer>
+    <div id="portal-status" class="toast" role="status" hidden></div>
+</body>
+</html>

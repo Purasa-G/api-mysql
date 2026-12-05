@@ -79,6 +79,7 @@ CREATE TABLE `api_requests` (
   `error_code` varchar(48) DEFAULT NULL,
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `resolved_at` datetime(6) DEFAULT NULL,
+  `dispatch_mode` enum('mock','upstream') NOT NULL DEFAULT 'mock',
   PRIMARY KEY (`id`),
   UNIQUE KEY `user_id` (`user_id`,`request_id`),
   KEY `ix_request_time` (`created_at`,`id`),
@@ -277,6 +278,21 @@ CREATE TABLE `roles` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `code` (`code`)
 ) ENGINE=InnoDB AUTO_INCREMENT=5 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `upstream_dispatches` (
+  `request_pk` bigint unsigned NOT NULL,
+  `status` enum('in_flight','success','failure','unknown') NOT NULL,
+  `input_tokens` int unsigned DEFAULT NULL,
+  `output_tokens` int unsigned DEFAULT NULL,
+  `error_code` varchar(48) DEFAULT NULL,
+  `started_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `expires_at` datetime(6) NOT NULL,
+  `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`request_pk`),
+  CONSTRAINT `upstream_dispatches_ibfk_1` FOREIGN KEY (`request_pk`) REFERENCES `api_requests` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;

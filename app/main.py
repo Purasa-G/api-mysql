@@ -4,11 +4,10 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 import logging
 import os
-import re
 import secrets
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, Header, Path, Query, Request
+from fastapi import Depends, FastAPI, Path, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -16,14 +15,13 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import accounts, admin, credits, queries, relay, schemas
+from app import accounts, admin, credits, gateway, queries, relay, schemas, upstream
 from app.db import engine, one
 from app.errors import RuleError
 from app.security import new_session_token
 from app.settings import ROOT, setting
 
 log = logging.getLogger(__name__)
-REQUEST_NUMBER = re.compile(r"[A-Za-z0-9_-]{1,80}\Z")
 PosId = Annotated[int, Path(gt=0)]
 Limit = Annotated[int, Query(ge=1, le=200)]
 Offset = Annotated[int, Query(ge=0, le=1000000)]
@@ -60,6 +58,7 @@ app.add_middleware(
     max_age=3600 * 8,
 )
 app.mount("/static", StaticFiles(directory=ROOT / "app/static"), name="static")
+app.include_router(gateway.router)
 templates = Jinja2Templates(directory=ROOT / "app/templates")
 
 
@@ -124,9 +123,8 @@ Reporting = Annotated[dict, permissions("channel_admin", "finance", "sysadmin")]
 BillingOrSystem = Annotated[dict, permissions("finance", "sysadmin")]
 
 
-@app.get("/", include_in_schema=False)
-def home(request: Request):
-    result = templates.TemplateResponse(request=request, name="index.html")
+def page(request, template, **context):
+    result = templates.TemplateResponse(request=request, name=template, context=context)
     result.headers["Cache-Control"] = "no-store"
     result.headers["X-Content-Type-Options"] = "nosniff"
     result.headers["X-Frame-Options"] = "DENY"
@@ -134,6 +132,28 @@ def home(request: Request):
         "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
     )
     return result
+
+
+@app.get("/", include_in_schema=False)
+@app.get("/home", include_in_schema=False)
+def home(request: Request):
+    return page(request, "portal.html", section="home")
+
+
+@app.get("/model-plaza", include_in_schema=False)
+def model_plaza(request: Request):
+    return page(request, "portal.html", section="models", models=queries.public_models())
+
+
+@app.get("/guide", include_in_schema=False)
+def guide(request: Request):
+    return page(request, "portal.html", section="guide")
+
+
+@app.get("/console", include_in_schema=False)
+@app.get("/login", include_in_schema=False)
+def console(request: Request):
+    return page(request, "index.html")
 
 
 @app.get("/health")
@@ -239,32 +259,9 @@ def my_request(user: User, request_id: str):
     return response(queries.usage_detail(user["id"], request_id))
 
 
-@app.post("/v1/chat/completions")
-def completion(request: Request, data: schemas.Completion,
-               authorization: Annotated[str | None, Header()] = None,
-               x_request_id: Annotated[str | None, Header()] = None):
-    scheme, _, secret = (authorization or "").partition(" ")
-    if scheme.lower() != "bearer" or not secret or len(secret) > 100:
-        raise RuleError(401, "invalid_api_key", "通过 Authorization: Bearer 提供 API Key")
-    if not x_request_id or REQUEST_NUMBER.fullmatch(x_request_id) is None:
-        raise RuleError(422, "invalid_request_id", "X-Request-ID 仅允许 1 至 80 位英数字、横线或下划线")
-    record = relay.complete(secret, x_request_id, data, request.client.host if request.client else None)
-    result = {**record, "model": data.model}
-    if record["status"] == "settled":
-        result["choices"] = [{"index": 0, "message": {"role": "assistant", "content": "模拟上游已完成请求。"},
-                              "finish_reason": "stop"}]
-        counts = (record["input_tokens"], record["output_tokens"])
-        if all(count is not None for count in counts):
-            result["usage"] = {"prompt_tokens": counts[0], "completion_tokens": counts[1], "total_tokens": sum(counts)}
-        return response(result)
-    if record["status"] == "failed":
-        return response({**result, "error": {"code": record["error_code"], "message": "调用未完成，预占已释放"}}, 502)
-    return response(result, 202)
-
-
 @app.get("/admin/catalog")
 def catalog(_user: ChannelAdmin):
-    return response(queries.catalog())
+    return response({**queries.catalog(), "upstream_profiles": sorted(upstream.profiles())})
 
 
 @app.post("/admin/models")

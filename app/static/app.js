@@ -203,7 +203,7 @@
     async function startCall() {
         const models = (await api("/me/models")).filter((model) => model.kind === "chat");
         if (!models.length) { toast("当前分组没有可调用的模型"); return; }
-        form("模拟模型调用", [
+        form("测试模型调用", [
             input("key", "API Key", "", { type: "password" }),
             select("model", "模型", models.map((model) => [model.code, model.name]), models[0].code),
             input("message", "提示词", "请返回一条测试消息。", { type: "textarea" }),
@@ -226,7 +226,7 @@
 
     async function overview() {
         const [wallet, calls, keys] = await Promise.all([api("/me/wallet"), api("/me/usage?limit=6"), api("/me/keys")]);
-        return heading("工作台", `${user.group_name}分组`, action("模拟模型调用", startCall, "primary")) +
+        return heading("工作台", `${user.group_name}分组`, action("测试模型调用", startCall, "primary")) +
             metrics([["可用额度", valueText(wallet.available)], ["累计消费", valueText(wallet.spent)],
                 ["当前预占", valueText(wallet.reserved)], ["启用令牌", number(keys.filter((key) => key.status === "enabled").length)]]) +
             panel("最近调用", table(callColumns, calls), action("查看全部", () => navigate("usage")));
@@ -261,7 +261,7 @@
             const record = await api(`/me/usage/${encodeURIComponent(row.request_id)}`);
             details("调用详情", `<pre class="code">${escape(JSON.stringify(record, null, 2))}</pre>`);
         };
-        return heading("调用记录", "按北京时间筛选", action("模拟模型调用", startCall, "primary")) +
+        return heading("调用记录", "按北京时间筛选", action("测试模型调用", startCall, "primary")) +
             panel("筛选条件", search("usage", false)) +
             panel("调用明细", table([...callColumns, ["操作", (r) => action("查看", () => detail(r), "quiet")]], rows) + paging("usage", rows.length));
     }

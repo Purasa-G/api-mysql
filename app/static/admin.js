@@ -1,17 +1,20 @@
 
     async function catalogPage() {
         const data = await api("/admin/catalog");
+        const profileHint = data.upstream_profiles.length
+            ? "relay://" + data.upstream_profiles[0] : "mock://channel-code";
         const channel = (row = {}) => form(row.id ? "编辑渠道" : "新增渠道", [
             input("code", "渠道编码", row.code), input("name", "渠道名称", row.name),
-            input("provider", "供应商", row.provider ?? "mock"), input("endpoint", "模拟地址", row.endpoint, { placeholder: "mock://channel-code" }),
+            input("provider", "供应商", row.provider ?? "openai-compatible"),
+            input("endpoint", "渠道地址（mock:// 或 relay://）", row.endpoint, { placeholder: profileHint }),
             integer("priority", "优先级", row.priority ?? 100, 0),
             input("quota_hint", "渠道配额", row.quota_hint, { type: "number", min: 0, step: "0.0001", required: false }),
-            input("secret_ref", "密钥环境变量", row.secret_ref, { required: false }),
             select("status", "渠道状态", statusOptions(["enabled", "disabled", "faulted"]), row.status ?? "enabled"),
             select("scenario", "模拟结果", statusOptions(["success", "failure", "timeout", "missing_usage", "overrun"]), row.scenario ?? "success"),
         ], async (v) => {
             await api(row.id ? `/admin/channels/${row.id}` : "/admin/channels", row.id ? "PUT" : "POST",
-                { ...v, priority: Number(v.priority), quota_hint: v.quota_hint || null, secret_ref: v.secret_ref || null });
+                { ...v, priority: Number(v.priority), quota_hint: v.quota_hint || null,
+                    secret_ref: v.endpoint.startsWith("mock://") ? row.secret_ref || null : null });
             await saved();
         });
         const model = (row = {}) => form(row.id ? "编辑模型" : "新增模型", [
@@ -32,13 +35,17 @@
                 { upstream_model: v.upstream_model, active: v.active === "1" });
             await saved();
         });
-        const channels = [["ID", "id"], ["名称", "name"], ["编码", "code"], ["优先级", "priority"],
-            ["状态", (r) => pill(r.status)], ["模拟结果", (r) => pill(r.scenario)], ["操作", (r) => action("编辑", () => channel(r), "quiet")]];
+        const channels = [["ID", "id"], ["名称", "name"], ["地址", "endpoint"], ["优先级", "priority"],
+            ["状态", (r) => pill(r.status)], ["模拟结果", (r) => r.endpoint.startsWith("mock://") ? pill(r.scenario) : "—"],
+            ["操作", (r) => action("编辑", () => channel(r), "quiet")]];
         const models = [["ID", "id"], ["名称", "name"], ["编码", "code"], ["类型", (r) => pill(r.kind)],
             ["上下文", "context_length"], ["上架", (r) => yes(r.active)], ["操作", (r) => action("编辑", () => model(r), "quiet")]];
         const mappings = [["渠道", "channel"], ["模型", "model"], ["上游模型", "upstream_model"],
             ["启用", (r) => yes(r.active)], ["操作", (r) => action("编辑", () => mapping(r), "quiet")]];
+        const profileList = data.upstream_profiles.map((name) => "relay://" + name).join("、");
         return heading("渠道与模型", "优先级数值越小越优先") +
+            (profileList ? '<p class="notice">已配置上游 ' + escape(profileList) + '</p>' :
+                '<p class="notice">当前提供演示渠道。真实转发可在服务端配置上游。</p>') +
             panel("上游渠道", table(channels, data.channels), action("新增渠道", () => channel(), "primary")) +
             panel("模型字典", table(models, data.models), action("新增模型", () => model(), "primary")) +
             panel("渠道模型映射", table(mappings, data.mappings), action("添加映射", () => mapping()));

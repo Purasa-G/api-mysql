@@ -1,5 +1,6 @@
 from sqlalchemy.exc import IntegrityError
 
+from app import upstream
 from app.accounts import audit
 from app.db import one, run, transact
 from app.errors import RuleError
@@ -29,6 +30,12 @@ def save_model(actor, data, model_id=None):
 
 
 def save_channel(actor, data, channel_id=None):
+    if data.endpoint.startswith("relay://"):
+        if data.secret_ref is not None:
+            raise RuleError(422, "invalid_secret_reference", "转发渠道的密钥由服务端的上游配置管理")
+        profile = data.endpoint.removeprefix("relay://")
+        if data.status == "enabled" and profile not in upstream.profiles():
+            raise RuleError(422, "upstream_profile_missing", "该上游未配置或密钥尚未就绪")
     fields = data.model_dump()
 
     def save(conn):

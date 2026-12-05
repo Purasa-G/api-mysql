@@ -15,3 +15,7 @@
 | 定时备份 | 已注册 AI-Relay-MySQL-Daily-Backup，每日 02:00。手动触发 Windows 计划任务成功，返回码为 0，并生成了第二份备份 |
 
 演示主库留有浏览器实测记录，调用编号为 course-demo-v1。在 demo 登录的工作台可以看到余额、扣费和最近调用。性能数据是本机测试结果。
+
+## 中转功能补充验收
+
+2026 年 12 月 5 日在 MySQL 8.4.13 上完成迁移至 0005_upstream，12 项 pytest 用例通过。新增用例覆盖真实 HTTP 转发、Chat Completions 和 Responses 流式用量、重复请求、上游限流及缺失用量恢复。已用本机 Ollama 的 Qwen2.5 Coder 7B 对两种接口进行普通和流式调用，调用记录均完成结算。

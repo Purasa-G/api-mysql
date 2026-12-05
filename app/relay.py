@@ -6,6 +6,7 @@ from app.credits import available, lock_wallet, write_ledger
 from app.db import engine, many, one, run, transact, utc_now
 from app.errors import RuleError
 from app.security import payload_digest, token_digest
+from app import upstream
 
 UNIT = Decimal("0.0001")
 CONCLUSIVE = {"settled", "failed"}
@@ -27,10 +28,16 @@ def record_view(row):
     }
 
 
-def reserve(secret, request_id, payload, address):
+def reserve(secret, request_id, payload, address, protocol="chat"):
     digest = token_digest(secret)
-    request_digest = payload_digest(payload.model_dump(mode="json"))
-    incoming = max(1, (sum(len(m.content.encode("utf-8")) for m in payload.messages) + 3) // 4)
+    body = payload.model_dump(mode="json", exclude_none=True)
+    if not payload.stream:
+        body.pop("stream")
+    request_digest = payload_digest(body)
+    inputs = payload.input_texts()
+    input_bytes = sum(len(value.encode("utf-8")) for value in inputs)
+    output_limit = payload.output_limit
+    configured = upstream.profiles()
 
     def claim(conn):
         source = one(conn, "SELECT id,user_id FROM api_keys WHERE key_digest=:digest", digest=digest)
@@ -49,7 +56,7 @@ def reserve(secret, request_id, payload, address):
         if existing:
             if existing["key_id"] != key["id"] or existing["request_digest"] != request_digest:
                 raise RuleError(409, "request_conflict", "请求编号对应不同令牌或请求内容")
-            return existing, False, incoming
+            return existing, False, 0
         pricing = one(conn, """
             SELECT p.*,m.context_length FROM group_model_prices p
             JOIN models m ON m.id=p.model_id
@@ -59,31 +66,38 @@ def reserve(secret, request_id, payload, address):
         """, model=payload.model, key=key["id"], group_id=user["group_id"])
         if not pricing or not pricing["allowed"]:
             raise RuleError(403, "model_not_allowed", "令牌或分组无权调用该模型")
-        if incoming + payload.max_tokens > pricing["context_length"]:
-            raise RuleError(422, "context_limit", "输入和最大输出超过模型上下文")
-        channel = one(conn, """
-            SELECT c.id,c.scenario FROM channel_models cm JOIN channels c ON c.id=cm.channel_id
+        candidates = many(conn, """
+            SELECT c.id,c.scenario,c.endpoint,cm.upstream_model
+            FROM channel_models cm JOIN channels c ON c.id=cm.channel_id
             WHERE cm.model_id=:model AND cm.active=1 AND c.status='enabled'
-            ORDER BY c.priority,c.id LIMIT 1
+            ORDER BY c.priority,c.id
         """, model=pricing["model_id"])
+        channel = next((row for row in candidates
+                        if protocol in upstream.route_protocols(row["endpoint"], configured)), None)
         if not channel:
             raise RuleError(503, "channel_unavailable", "暂无可用渠道")
-        amount = cost(incoming, payload.max_tokens, pricing)
+        profile = configured.get(channel["endpoint"].removeprefix("relay://"))
+        mode = "upstream" if profile else "mock"
+        incoming = (input_bytes + 16 * (len(inputs) + 1)) if profile else max(1, (input_bytes + 3) // 4)
+        if incoming + output_limit > pricing["context_length"]:
+            raise RuleError(422, "context_limit", "输入和最大输出超过模型上下文")
+        amount = cost(incoming, output_limit, pricing)
         if amount > available(wallet) or amount > key["credit_limit"] - key["spent"] - key["reserved"]:
             raise RuleError(402, "insufficient_balance", "钱包或令牌额度不足")
         pk = run(conn, """
             INSERT INTO api_requests(user_id,key_id,request_id,request_digest,model_id,channel_id,
-                price_id,input_price,output_price,multiplier,reserve_amount,scenario,ip_address)
-            VALUES (:user,:key,:request,:digest,:model,:channel,:price,:input,:output,:multiple,:amount,:scenario,:address)
+                price_id,input_price,output_price,multiplier,reserve_amount,scenario,ip_address,dispatch_mode)
+            VALUES (:user,:key,:request,:digest,:model,:channel,:price,:input,:output,:multiple,:amount,:scenario,:address,:mode)
         """, user=user["id"], key=key["id"], request=request_id, digest=request_digest,
             model=pricing["model_id"], channel=channel["id"], price=pricing["id"],
             input=pricing["input_price"], output=pricing["output_price"], multiple=pricing["multiplier"],
-            amount=amount, scenario=channel["scenario"], address=address).lastrowid
+            amount=amount, scenario=channel["scenario"], address=address, mode=mode).lastrowid
         run(conn, "UPDATE wallets SET reserved=reserved+:amount WHERE user_id=:id", amount=amount, id=user["id"])
         run(conn, """
             UPDATE api_keys SET reserved=reserved+:amount,last_used_at=UTC_TIMESTAMP(6) WHERE id=:id
         """, amount=amount, id=key["id"])
-        return one(conn, "SELECT * FROM api_requests WHERE id=:id", id=pk), True, incoming
+        record = one(conn, "SELECT * FROM api_requests WHERE id=:id", id=pk)
+        return {**record, "profile": profile, "upstream_model": channel["upstream_model"]}, True, incoming
 
     return transact(claim)
 
@@ -109,6 +123,30 @@ def dispatch_mock(request_pk, incoming, max_tokens):
         run(conn, "UPDATE api_requests SET status='dispatching' WHERE id=:id", id=request_pk)
 
     transact(dispatch)
+
+
+def begin_upstream(request_pk):
+    def mark(conn):
+        row = one(conn, "SELECT status FROM api_requests WHERE id=:id FOR UPDATE", id=request_pk)
+        if row["status"] != "reserved":
+            raise RuleError(409, "request_inactive", "该请求已结束，请使用新的请求编号")
+        run(conn, """
+            INSERT INTO upstream_dispatches(request_pk,status,expires_at) VALUES (:id,'in_flight',:expires)
+        """, id=request_pk, expires=utc_now() + timedelta(seconds=upstream.TIMEOUT + 30))
+        run(conn, "UPDATE api_requests SET status='dispatching' WHERE id=:id", id=request_pk)
+
+    transact(mark)
+
+
+def finish_upstream(request_pk, outcome):
+    incoming, outgoing = outcome.usage or (None, None)
+    with engine.begin() as conn:
+        run(conn, """
+            UPDATE upstream_dispatches
+            SET status=:status,input_tokens=:incoming,output_tokens=:outgoing,error_code=:code,created_at=UTC_TIMESTAMP(6)
+            WHERE request_pk=:id AND status='in_flight'
+        """, id=request_pk, status=outcome.status, incoming=incoming, outgoing=outgoing, code=outcome.error_code)
+    return settle(request_pk)
 
 
 def finish(conn, row, wallet, *, success, amount=Decimal(0), code=None, actor=None, reason=""):
@@ -140,7 +178,18 @@ def settle(request_pk, *, stale_before=None, manual=None, actor=None):
             if manual:
                 raise RuleError(409, "request_resolved", "请求已经结算")
             return record_view(row)
-        outcome = one(conn, "SELECT * FROM demo_dispatches WHERE request_pk=:id", id=request_pk)
+        if row["dispatch_mode"] == "upstream":
+            outcome = one(conn, "SELECT * FROM upstream_dispatches WHERE request_pk=:id FOR UPDATE", id=request_pk)
+            if outcome and outcome["status"] == "in_flight":
+                if stale_before is None or outcome["expires_at"] > utc_now():
+                    return record_view(row)
+                run(conn, """
+                    UPDATE upstream_dispatches SET status='unknown',error_code='upstream_interrupted',
+                        created_at=UTC_TIMESTAMP(6) WHERE request_pk=:id
+                """, id=request_pk)
+                outcome.update(status="unknown", error_code="upstream_interrupted", created_at=utc_now())
+        else:
+            outcome = one(conn, "SELECT * FROM demo_dispatches WHERE request_pk=:id", id=request_pk)
         if manual:
             if row["status"] != "review":
                 raise RuleError(409, "review_required", "请求需进入待核对状态")
@@ -160,11 +209,13 @@ def settle(request_pk, *, stale_before=None, manual=None, actor=None):
                     latency_ms=:latency WHERE id=:id
             """, inp=inp, out=out, status=None if status == "unknown" else status, latency=latency, id=request_pk)
             if status == "failure":
-                finish(conn, row, wallet, success=False, code="upstream_failed")
+                finish(conn, row, wallet, success=False, code=outcome.get("error_code") or "upstream_failed")
             else:
                 amount = cost(inp, out, row) if inp is not None and out is not None else None
                 if status == "unknown" or amount is None or amount > row["reserve_amount"]:
-                    code = "upstream_timeout" if status == "unknown" else "usage_missing" if amount is None else "usage_overrun"
+                    code = outcome.get("error_code") or (
+                        "upstream_timeout" if status == "unknown" else "usage_missing" if amount is None else "usage_overrun"
+                    )
                     run(conn, "UPDATE api_requests SET status='review',error_code=:code WHERE id=:id",
                         code=code, id=request_pk)
                 else:
@@ -178,17 +229,18 @@ def recover_pending(age_seconds):
     cutoff = utc_now() - timedelta(seconds=age_seconds)
     with engine.connect() as conn:
         rows = many(conn, """
-            SELECT id FROM api_requests WHERE status IN ('reserved','dispatching')
-            AND created_at<=:cutoff ORDER BY created_at,id LIMIT 100
+            SELECT a.id FROM api_requests a LEFT JOIN upstream_dispatches d ON d.request_pk=a.id
+            WHERE a.status IN ('reserved','dispatching') AND a.created_at<=:cutoff
+              AND (d.status IS NULL OR d.status<>'in_flight' OR d.expires_at<=UTC_TIMESTAMP(6))
+            ORDER BY a.created_at,a.id LIMIT 100
         """, cutoff=cutoff)
     for row in rows:
         settle(row["id"], stale_before=cutoff)
     return len(rows)
 
 
-def complete(secret, request_id, payload, address):
-    record, created, incoming = reserve(secret, request_id, payload, address)
+def complete_mock(record, created, incoming, output_limit):
     if not created:
         return {**record_view(record), "replayed": True}
-    dispatch_mock(record["id"], incoming, payload.max_tokens)
+    dispatch_mock(record["id"], incoming, output_limit)
     return {**settle(record["id"]), "replayed": False}

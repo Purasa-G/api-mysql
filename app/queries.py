@@ -1,8 +1,10 @@
 from datetime import datetime, time, timedelta, timezone
 
-from app.accounts import USER_VIEW, available_models
+from app import upstream
+from app.accounts import MODEL_RIGHTS, USER_VIEW, available_models
 from app.db import engine, many, one
 from app.errors import RuleError
+from app.security import token_digest
 
 CHINA = timezone(timedelta(hours=8))
 
@@ -37,6 +39,74 @@ def keys(user_id):
 def user_models(user):
     with engine.connect() as conn:
         return available_models(conn, user["group_id"]) if user["group_active"] else []
+
+
+def available_routes(conn):
+    configured = upstream.profiles()
+    rows = many(conn, """
+        SELECT cm.model_id,c.endpoint FROM channel_models cm JOIN channels c ON c.id=cm.channel_id
+        WHERE cm.active=1 AND c.status='enabled'
+        ORDER BY c.priority,c.id
+    """)
+    routes = {}
+    for row in rows:
+        protocols = upstream.route_protocols(row["endpoint"], configured)
+        if protocols:
+            mode = "mock" if row["endpoint"].startswith("mock://") else "upstream"
+            model_routes = routes.setdefault(row["model_id"], {})
+            for protocol in protocols:
+                model_routes.setdefault(protocol, mode)
+    return routes
+
+
+def public_models():
+    with engine.connect() as conn:
+        routes = available_routes(conn)
+        rows = many(conn, """
+            SELECT m.id,m.code,m.name,m.context_length,g.code AS group_code,g.name AS group_name,
+                   p.input_price,p.output_price,p.multiplier
+            FROM group_model_prices p JOIN models m ON m.id=p.model_id
+            JOIN user_groups g ON g.id=p.group_id
+            WHERE m.active=1 AND m.kind='chat' AND g.active=1 AND p.allowed=1
+              AND p.version=(SELECT MAX(version) FROM group_model_prices
+                             WHERE group_id=p.group_id AND model_id=p.model_id)
+            ORDER BY m.code,g.id
+        """)
+    models = {}
+    for row in rows:
+        if row["id"] not in routes:
+            continue
+        model = models.setdefault(row["id"], {
+            **{field: row[field] for field in ("code", "name", "context_length")},
+            "routes": routes[row["id"]], "prices": [],
+        })
+        model["prices"].append({
+            "group_code": row["group_code"], "group_name": row["group_name"],
+            "input": format((row["input_price"] * row["multiplier"] * 1_000_000).normalize(), "f"),
+            "output": format((row["output_price"] * row["multiplier"] * 1_000_000).normalize(), "f"),
+        })
+    return list(models.values())
+
+
+def key_model_codes(secret):
+    with engine.connect() as conn:
+        key = one(conn, """
+            SELECT k.id,k.status,k.expires_at<=UTC_TIMESTAMP(6) AS expired,
+                   u.group_id,u.status AS account_status,g.active AS group_active
+            FROM api_keys k JOIN users u ON u.id=k.user_id JOIN user_groups g ON g.id=u.group_id
+            WHERE k.key_digest=:digest
+        """, digest=token_digest(secret))
+        if not key or key["status"] != "enabled" or key["expired"]:
+            raise RuleError(401, "invalid_api_key", "API Key 无效、已停用或已过期")
+        if key["account_status"] != "active" or not key["group_active"]:
+            raise RuleError(403, "account_restricted", "当前账号或分组无法使用 API")
+        rows = many(conn, MODEL_RIGHTS + """
+            AND m.kind='chat' AND EXISTS (
+                SELECT 1 FROM api_key_models km WHERE km.key_id=:key AND km.model_id=m.id
+            ) ORDER BY m.code
+        """, group_id=key["group_id"], key=key["id"])
+        routes = available_routes(conn)
+    return [model["code"] for model in rows if model["id"] in routes]
 
 
 def recharge_orders(user_id=None, limit=100, offset=0):

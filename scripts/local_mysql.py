@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / ".runtime"
 DATABASES = ("ai_relay", "ai_relay_test")
 MUTABLE = ("users", "wallets", "user_groups", "models", "channels", "channel_models",
-           "api_keys", "recharge_orders", "redeem_codes", "api_requests")
+           "api_keys", "recharge_orders", "redeem_codes", "api_requests", "upstream_dispatches")
 APPEND_ONLY = ("group_model_prices", "api_key_models", "demo_dispatches",
                "quota_ledger", "operation_logs")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)

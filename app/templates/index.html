@@ -3,8 +3,8 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#142039">
-    <title>AI 中转站 · 管理台</title>
+    <meta name="theme-color" content="#172a22">
+    <title>控制台 · Relay API</title>
     <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}">
     <script defer src="{{ url_for('static', path='app.js') }}"></script>
     <script defer src="{{ url_for('static', path='admin.js') }}"></script>
@@ -14,10 +14,10 @@
     <div id="boot" class="boot">正在连接管理台…</div>
     <section id="auth-view" class="auth-view" hidden>
         <div class="auth-brand">
-            <div class="brand-mark" aria-hidden="true">AI</div>
+            <a href="/" class="brand-mark" aria-label="返回 Relay API 首页">R</a>
             <div>
-                <h1>AI 中转站</h1>
-                <p>用户信息管理系统</p>
+                <h1>Relay API</h1>
+                <p>模型调用与额度管理</p>
             </div>
         </div>
         <div class="auth-card">
@@ -37,14 +37,14 @@
     </section>
     <div id="workspace" class="workspace" hidden>
         <aside class="sidebar">
-            <div class="side-brand">
-                <span class="brand-mark" aria-hidden="true">AI</span>
-                <div><strong>AI 中转站</strong><small>用户管理台</small></div>
-            </div>
+            <a class="side-brand" href="/">
+                <span class="brand-mark" aria-hidden="true">R</span>
+                <div><strong>Relay API</strong><small>控制台</small></div>
+            </a>
             <nav id="navigation" aria-label="管理台导航"></nav>
             <div class="sidebar-bottom">
-                <a class="docs-link" href="/docs" target="_blank" rel="noopener">接口文档 ↗</a>
-                <span class="mode"><i></i> 模拟上游</span>
+                <a class="docs-link" href="/model-plaza">模型广场 ↗</a>
+                <a class="docs-link" href="/guide">接入文档 ↗</a>
             </div>
         </aside>
         <main class="main">

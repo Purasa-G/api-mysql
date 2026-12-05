@@ -22,6 +22,7 @@ erDiagram
     channel_models ||--o{ api_requests : routes
     group_model_prices ||--o{ api_requests : snapshots
     api_requests ||--o| demo_dispatches : dispatches
+    api_requests ||--o| upstream_dispatches : dispatches
     api_requests ||--o{ quota_ledger : settles
 ```
 
@@ -43,6 +44,7 @@ erDiagram
 | redeem_codes | id，关联 created_by、redeemed_by | digest 唯一，另存 code_prefix、amount、redeemed_at |
 | api_requests | id，组合外键校验令牌归属与渠道模型 | (user_id, request_id) 唯一。保存请求摘要、价格版本和数值快照、token、reserve_amount、charge、状态、耗时、IP、错误、起止时间 |
 | demo_dispatches | request_pk 主键兼外键 | 每个请求最多一个模拟上游结果，持久化状态、token 用量和时间 |
+| upstream_dispatches | request_pk 主键兼外键 | 记录真实上游的发送状态、恢复期限、结果、用量和错误。超期且结果未知的调用进入待核对 |
 | quota_ledger | id，关联用户、调用、操作者 | event_key 唯一。记录 kind、delta、balance_before、balance_after、note 与时间 |
 | operation_logs | id，关联 actor_id | action、object_type、object_id、reason、result 及时间。账务和状态变更与审计记录同事务提交 |
 
@@ -51,6 +53,6 @@ erDiagram
 ## 事务时序
 
 1. 预占时按用户、钱包、令牌、请求的顺序加锁，在同一事务登记唯一请求并占用钱包和令牌额度。
-2. 完成预占后，模拟上游登记单条响应记录。调用完成时结算以本次价格快照计算费用。钱包、令牌、扣费流水和请求终态在同一事务提交。
+2. 完成预占后，模拟渠道登记响应记录。真实渠道在发送前记录转发状态，收到响应后登记用量。结算按本次价格快照计算费用，钱包、令牌、扣费流水和请求终态在同一事务提交。
 3. 明确失败释放预占。未知结果、缺失用量、超额用量均进入待核对。恢复任务处理已经持久化的结果，财务可在预占范围内审结。
 4. 充值、兑换、手工调整和退款使用独立事件键。退款冲回钱包和令牌已用额度，并追加流水。历史流水的业务账号只能查询和插入。
